@@ -13,4 +13,3 @@ __pycache__/
 dist/
 .state/
 *.jsonl
-uv.lock

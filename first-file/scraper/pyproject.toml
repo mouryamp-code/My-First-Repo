@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pcforge-scraper"
+name = "catalog-sync"
 version = "0.1.0"
 description = "price comparison scraper, normalizer, matcher, and Cuelinks affiliate adapter"
 requires-python = ">=3.12"
@@ -30,8 +30,8 @@ dev = [
 ]
 
 [project.scripts]
-pcforge-scrape = "pcforge_scraper.cli:app"
-pcforge-normalize = "pcforge_scraper.cli:normalize_app"
+catalog-sync = "catalog_sync.cli:app"
+catalog-normalize = "catalog_sync.cli:normalize_app"
 
 [tool.ruff]
 line-length = 100

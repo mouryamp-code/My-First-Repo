@@ -1,0 +1,305 @@
+name: jobs
+
+on:
+  schedule:
+    - cron: "5 1 * * *"
+    - cron: "5 7 * * *"
+    - cron: "5 13 * * *"
+    - cron: "5 19 * * *"
+  workflow_dispatch:
+    inputs:
+      amazon_mode:
+        description: "Amazon part of the batch"
+        type: choice
+        default: parts-refresh
+        options: [peripherals-morning, parts, peripherals-evening, parts-refresh, skip]
+      lookup:
+        description: "Also run the Amazon name lookup"
+        type: boolean
+        default: false
+concurrency:
+  group: price-batch
+  cancel-in-progress: false
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: vars.SCRAPERS_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      amazon: ${{ steps.slot.outputs.amazon }}
+      group: ${{ steps.slot.outputs.group }}
+      search: ${{ steps.slot.outputs.search }}
+      pages: ${{ steps.slot.outputs.pages }}
+      lookup: ${{ steps.slot.outputs.lookup }}
+    steps:
+      - name: Choose the Amazon work for this time slot
+        id: slot
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ github.event.inputs.amazon_mode }}
+          INPUT_LOOKUP: ${{ github.event.inputs.lookup }}
+        run: |
+          case "$SCHEDULE" in
+            "5 1 * * *")  MODE=peripherals-morning; LOOKUP=false ;;
+            "5 7 * * *")  MODE=parts;               LOOKUP=true ;;
+            "5 13 * * *") MODE=peripherals-evening; LOOKUP=false ;;
+            "5 19 * * *") MODE=parts-refresh;       LOOKUP=true ;;
+            *)            MODE="${INPUT_MODE:-parts-refresh}"; LOOKUP="${INPUT_LOOKUP:-false}" ;;
+          esac
+          case "$MODE" in
+            peripherals-morning) GROUP=peripherals; SEARCH=true;  PAGES=3 ;;
+            peripherals-evening) GROUP=peripherals; SEARCH=true;  PAGES=1 ;;
+            parts)               GROUP=parts;       SEARCH=true;  PAGES=2 ;;
+            parts-refresh)       GROUP=parts;       SEARCH=false; PAGES=1 ;;
+            skip)                GROUP=none;        SEARCH=false; PAGES=1 ;;
+            *) echo "Unknown mode: $MODE"; exit 1 ;;
+          esac
+          echo "Amazon: $MODE (group=$GROUP search=$SEARCH pages=$PAGES), name lookup: $LOOKUP"
+          {
+            echo "amazon=$([ "$MODE" = skip ] && echo false || echo true)"
+            echo "group=$GROUP"
+            echo "search=$SEARCH"
+            echo "pages=$PAGES"
+            echo "lookup=$LOOKUP"
+          } >> "$GITHUB_OUTPUT"
+
+  fetch:
+    needs: plan
+    if: vars.SCRAPERS_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: vedant-elitehubs, stores: "vedant,elitehubs", browser: true }
+          - { name: mdcomputers, stores: "mdcomputers", browser: true }
+          - { name: computech, stores: "computech", browser: true }
+          - { name: primeabgb-pcstudio, stores: "primeabgb,pcstudio", browser: true }
+          - { name: sclgaming, stores: "sclgaming", browser: true }
+          - { name: tpstech-vishal, stores: "tpstech,vishal", browser: true }
+          - { name: ezpz-mehta, stores: "ezpz,mehta", browser: true }
+          - { name: flipkart, stores: "flipkart", browser: false }
+          - { name: amazon, stores: "amazon", browser: false }
+    env:
+      DATABASE_URL: ${{ matrix.name == 'amazon' && secrets.DATABASE_URL || '' }}
+      DIRECT_URL: ${{ matrix.name == 'amazon' && secrets.DIRECT_URL || '' }}
+      SCRAPE_MIN_DELAY: "2"
+      SCRAPE_MAX_DELAY: "5"
+      FLIPKART_AFFILIATE_ID: ${{ secrets.FLIPKART_AFFILIATE_ID }}
+      FLIPKART_AFFILIATE_TOKEN: ${{ secrets.FLIPKART_AFFILIATE_TOKEN }}
+      AMAZON_CREATORS_CLIENT_ID: ${{ matrix.name == 'amazon' && secrets.AMAZON_CREATORS_CLIENT_ID || '' }}
+      AMAZON_CREATORS_CLIENT_SECRET: ${{ matrix.name == 'amazon' && secrets.AMAZON_CREATORS_CLIENT_SECRET || '' }}
+      AMAZON_CREATORS_CREDENTIAL_VERSION: "3.2"
+      AMAZON_PARTNER_TAG: ${{ matrix.name == 'amazon' && secrets.AMAZON_PARTNER_TAG || '' }}
+      AMAZON_MARKETPLACE: "www.amazon.in"
+      AMAZON_SEARCH: ${{ needs.plan.outputs.search }}
+      AMAZON_SEARCH_PAGES: ${{ needs.plan.outputs.pages }}
+      AMAZON_REFRESH_KNOWN: "true"
+    steps:
+      - name: Hide private names in the logs
+        env:
+          SITE_FOR_MASK: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          hide = set()
+          for key in ("DATABASE_URL", "DIRECT_URL"):
+              m = re.match(r"[a-z]+://([^:]+):([^@]+)@([^/:?]+)[^/]*/([^?]+)", os.environ.get(key, ""))
+              if m:
+                  hide.update(m.groups())
+          host = re.sub(r"^https?://(www\.)?", "", os.environ.get("SITE_FOR_MASK", "")).strip("/")
+          hide.update({host, host.split(".")[0]})
+          for value in hide:
+              if len(value) > 4:
+                  print(f"::add-mask::{value}")
+          PY
+
+      - name: Skip Amazon this time
+        if: matrix.name == 'amazon' && needs.plan.outputs.amazon != 'true'
+        run: echo "Amazon is not part of this batch."
+
+      - name: Checkout repository code
+        if: matrix.name != 'amazon' || needs.plan.outputs.amazon == 'true'
+        uses: actions/checkout@v5
+
+      - name: Set up Astral uv
+        if: matrix.name != 'amazon' || needs.plan.outputs.amazon == 'true'
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "first-file/scraper/uv.lock"
+
+      - name: Set up Python environment
+        if: matrix.name != 'amazon' || needs.plan.outputs.amazon == 'true'
+        working-directory: first-file/scraper
+        run: |
+          uv python install 3.12.7
+          uv sync --locked
+
+      - name: Install the browser (used only if a store shows a challenge page)
+        if: matrix.browser
+        working-directory: first-file/scraper
+        run: uv run playwright install --with-deps chromium
+
+      - name: Read the stores
+        if: matrix.name != 'amazon' || needs.plan.outputs.amazon == 'true'
+        working-directory: first-file/scraper
+        env:
+          STORES: ${{ matrix.stores }}
+          JOB: ${{ matrix.name }}
+          GROUP: ${{ needs.plan.outputs.group }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "schedule" ] && [ "$JOB" != "amazon" ]; then
+            python3 -c "import time, random; d = random.randint(0, 180); print(f'Waiting {d}s'); time.sleep(d)"
+          fi
+          ARGS="--retailer $STORES --out ../out/$JOB.json.gz"
+          if [ "$JOB" = "amazon" ]; then ARGS="$ARGS --group $GROUP"; fi
+          uv run catalog-sync fetch $ARGS
+
+      - name: Hand the results to the save job
+        if: always() && (matrix.name != 'amazon' || needs.plan.outputs.amazon == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: fetch-${{ matrix.name }}
+          path: first-file/out/${{ matrix.name }}.json.gz
+          retention-days: 2
+          if-no-files-found: warn
+
+  save:
+    needs: [plan, fetch]
+    if: ${{ !cancelled() && vars.SCRAPERS_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+      REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+      CUELINKS_API_KEY: ${{ secrets.CUELINKS_API_KEY }}
+      VEDANT_COMPUTERS_TRACKING_ID: ${{ secrets.VEDANT_COMPUTERS_TRACKING_ID }}
+      COMPUTECH_REFERRAL_CODE: ${{ secrets.COMPUTECH_REFERRAL_CODE }}
+      FLIPKART_AFFILIATE_ID: ${{ secrets.FLIPKART_AFFILIATE_ID }}
+      AMAZON_PARTNER_TAG: ${{ secrets.AMAZON_PARTNER_TAG }}
+      AMAZON_MARKETPLACE: "www.amazon.in"
+    steps:
+      - name: Check that every secret is set
+        run: |
+          for v in DATABASE_URL DIRECT_URL NEXT_PUBLIC_SITE_URL REVALIDATE_SECRET CUELINKS_API_KEY VEDANT_COMPUTERS_TRACKING_ID COMPUTECH_REFERRAL_CODE AMAZON_PARTNER_TAG; do
+            [ -n "${!v}" ] || { echo "Missing secret: $v"; exit 1; }
+          done
+
+      - name: Hide private names in the logs
+        env:
+          SITE_FOR_MASK: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          hide = set()
+          for key in ("DATABASE_URL", "DIRECT_URL"):
+              m = re.match(r"[a-z]+://([^:]+):([^@]+)@([^/:?]+)[^/]*/([^?]+)", os.environ.get(key, ""))
+              if m:
+                  hide.update(m.groups())
+          host = re.sub(r"^https?://(www\.)?", "", os.environ.get("SITE_FOR_MASK", "")).strip("/")
+          hide.update({host, host.split(".")[0]})
+          for value in hide:
+              if len(value) > 4:
+                  print(f"::add-mask::{value}")
+          PY
+
+      - name: Checkout repository code
+        uses: actions/checkout@v5
+
+      - name: Set up Astral uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "first-file/scraper/uv.lock"
+
+      - name: Set up Python environment
+        working-directory: first-file/scraper
+        run: |
+          uv python install 3.12.7
+          uv sync --locked
+
+      - name: Collect the store results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fetch-*
+          path: first-file/fetched
+          merge-multiple: true
+
+      - name: Save everything and refresh the changed pages
+        working-directory: first-file/scraper
+        run: uv run catalog-sync save ../fetched
+
+  lookup:
+    needs: [plan, fetch]
+    if: ${{ !cancelled() && vars.SCRAPERS_ENABLED == 'true' && needs.plan.outputs.lookup == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+      REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+      SCRAPE_MIN_DELAY: "2"
+      SCRAPE_MAX_DELAY: "5"
+      CUELINKS_API_KEY: ${{ secrets.CUELINKS_API_KEY }}
+      VEDANT_COMPUTERS_TRACKING_ID: ${{ secrets.VEDANT_COMPUTERS_TRACKING_ID }}
+      AMAZON_CREATORS_CLIENT_ID: ${{ secrets.AMAZON_CREATORS_CLIENT_ID }}
+      AMAZON_CREATORS_CLIENT_SECRET: ${{ secrets.AMAZON_CREATORS_CLIENT_SECRET }}
+      AMAZON_CREATORS_CREDENTIAL_VERSION: "3.2"
+      AMAZON_PARTNER_TAG: ${{ secrets.AMAZON_PARTNER_TAG }}
+      AMAZON_MARKETPLACE: "www.amazon.in"
+    steps:
+      - name: Check that every secret is set
+        run: |
+          for v in DATABASE_URL DIRECT_URL NEXT_PUBLIC_SITE_URL REVALIDATE_SECRET AMAZON_CREATORS_CLIENT_ID AMAZON_CREATORS_CLIENT_SECRET AMAZON_PARTNER_TAG; do
+            [ -n "${!v}" ] || { echo "Missing secret: $v"; exit 1; }
+          done
+
+      - name: Hide private names in the logs
+        env:
+          SITE_FOR_MASK: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          hide = set()
+          for key in ("DATABASE_URL", "DIRECT_URL"):
+              m = re.match(r"[a-z]+://([^:]+):([^@]+)@([^/:?]+)[^/]*/([^?]+)", os.environ.get(key, ""))
+              if m:
+                  hide.update(m.groups())
+          host = re.sub(r"^https?://(www\.)?", "", os.environ.get("SITE_FOR_MASK", "")).strip("/")
+          hide.update({host, host.split(".")[0]})
+          for value in hide:
+              if len(value) > 4:
+                  print(f"::add-mask::{value}")
+          PY
+
+      - name: Checkout repository code
+        uses: actions/checkout@v5
+
+      - name: Set up Astral uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "first-file/scraper/uv.lock"
+
+      - name: Set up Python environment
+        working-directory: first-file/scraper
+        run: |
+          uv python install 3.12.7
+          uv sync --locked
+
+      - name: Install the browser (used only if a store shows a challenge page)
+        working-directory: first-file/scraper
+        run: uv run playwright install --with-deps chromium
+
+      - name: Look up known products on Amazon by name
+        working-directory: first-file/scraper
+        run: uv run catalog-sync targeted --budget 700
