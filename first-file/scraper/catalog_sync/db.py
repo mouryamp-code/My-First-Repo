@@ -262,6 +262,11 @@ PLATFORM_RETAILER_ROWS: Tuple[Tuple[str, str, str], ...] = (
     ("vishal", "Vishal Peripherals", "https://vishalperipherals.com"),
     ("ezpz", "EZPZ Solutions", "https://ezpzsolutions.in"),
     ("mehta", "Mehta Brothers", "https://mehtabrothers.in"),
+    ("vijaysales", "Vijay Sales", "https://www.vijaysales.com"),
+    ("gamesncomps", "Games N Comps", "https://gamesncomps.com"),
+    ("theitdepot", "TheITDepot", "https://www.theitdepot.com"),
+    ("varietyinfotech", "Variety Infotech", "https://varietyinfotech.com"),
+    ("modx", "Modx Computers", "https://modxcomputers.com"),
 )
 
 

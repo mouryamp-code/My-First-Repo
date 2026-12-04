@@ -230,3 +230,63 @@ class MehtaBrothersScraper(ShopifyJsonSource):
         ),
         "ssd": re.compile(r"\b(?:g-?raid|shuttle|transportable)\b", re.IGNORECASE),
     }
+
+
+class GamesNCompsScraper(WooStoreApiSource):
+    """Games N Comps (https://gamesncomps.com). WooCommerce Store API; robots.txt allows it."""
+
+    slug: RetailerSlug = "gamesncomps"
+    name: str = "Games N Comps"
+    FULL_CATALOG: ClassVar[bool] = True
+    base_url: str = "https://gamesncomps.com"
+    ROUTES: ClassVar[dict[CategorySlug, list[str]]] = {
+        "cpu": ["cpu"],
+        "gpu": ["graphics-card"],
+        "motherboard": ["motherboard"],
+        "ram": ["ddr5-ram", "ddr4-ram"],
+        "psu": ["power-supply"],
+        "case": ["cabinet"],
+        "ssd": ["internal-ssd"],
+        "hdd": ["internal-hard-disk"],
+        "cooler": ["air-cooler", "aio-liquid-coolers"],
+        "monitor": ["monitor"],
+        "fan": ["chasis-fan"],
+        "keyboard": ["keyboard"],
+        "mouse": ["mouse"],
+        "headset": ["headset"],
+        "controller": ["controller", "gamepad"],
+    }
+    EXTRA_SKIP: ClassVar[dict[CategorySlug, re.Pattern[str]]] = {
+        "ram": re.compile(r"\b(?:laptop|notebook|so-?dimm)\b", re.IGNORECASE),
+        "keyboard": re.compile(r"\b(?:combo|ipad|case)\b", re.IGNORECASE),
+        "monitor": re.compile(r"\bmonitor\s+(?:arm|stand|mount)\b", re.IGNORECASE),
+    }
+
+
+class VarietyInfotechScraper(WooCategoryHtmlSource):
+    """Variety Infotech (https://varietyinfotech.com). WooCommerce category pages.
+
+    Its Store API sits behind a challenge page, so the public category pages (allowed by its
+    robots.txt) are read instead, 12 products a page.
+    """
+
+    slug: RetailerSlug = "varietyinfotech"
+    name: str = "Variety Infotech"
+    FULL_CATALOG: ClassVar[bool] = True
+    MAX_PAGES: ClassVar[int] = 110
+    base_url: str = "https://varietyinfotech.com"
+    ROUTES: ClassVar[dict[CategorySlug, list[str]]] = {
+        "cpu": ["processor"],
+        "gpu": ["graphics-card"],
+        "motherboard": ["motherboard"],
+        "ram": ["memory-ram/desktop-memory"],
+        "psu": ["power-supply"],
+        "case": ["cabinet-case"],
+        "ssd": ["storage/ssd"],
+        "hdd": ["storage/hdd"],
+        "cooler": ["cooling-system/air-cooler", "cooling-system/liquid-cooler"],
+        "monitor": ["monitor"],
+        "keyboard": ["keyboards"],
+        "mouse": ["mouse"],
+        "headset": ["headphones"],
+    }

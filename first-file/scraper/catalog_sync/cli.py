@@ -46,6 +46,13 @@ RETAILER_ALIASES: dict[str, RetailerSlug] = {
     "vishalperipherals": "vishal",
     "ezpzsolutions": "ezpz",
     "mehtabrothers": "mehta",
+    "vijay-sales": "vijaysales",
+    "vijay": "vijaysales",
+    "games-n-comps": "gamesncomps",
+    "itdepot": "theitdepot",
+    "the-it-depot": "theitdepot",
+    "variety": "varietyinfotech",
+    "modxcomputers": "modx",
 }
 
 app = typer.Typer(

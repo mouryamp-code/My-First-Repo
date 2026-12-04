@@ -42,6 +42,11 @@ RetailerSlug = Literal[
     "vishal",
     "ezpz",
     "mehta",
+    "vijaysales",
+    "gamesncomps",
+    "theitdepot",
+    "varietyinfotech",
+    "modx",
 ]
 
 CORE_CATEGORIES: tuple[CategorySlug, ...] = (
@@ -93,6 +98,11 @@ ALL_RETAILERS: tuple[RetailerSlug, ...] = (
     "vishal",
     "ezpz",
     "mehta",
+    "vijaysales",
+    "gamesncomps",
+    "theitdepot",
+    "varietyinfotech",
+    "modx",
 )
 
 SCRAPER_DIR = Path(__file__).resolve().parent.parent
@@ -170,7 +180,8 @@ def _default_affiliate_preferences() -> (
         "vedant": "direct_then_cuelinks",
         "mdcomputers": "cuelinks_then_direct",
         "computech": "direct_then_cuelinks",
-        "amazon": "cuelinks_then_direct",
+        # Amazon always uses our own Associates tag: its API access depends on our own sales.
+        "amazon": "direct_then_cuelinks",
         "flipkart": "cuelinks_then_direct",
         "pcstudio": "cuelinks_then_direct",
         "primeabgb": "cuelinks_then_direct",
@@ -179,6 +190,11 @@ def _default_affiliate_preferences() -> (
         "vishal": "cuelinks_then_direct",
         "ezpz": "cuelinks_then_direct",
         "mehta": "cuelinks_then_direct",
+        "vijaysales": "cuelinks_then_direct",
+        "gamesncomps": "cuelinks_then_direct",
+        "theitdepot": "cuelinks_then_direct",
+        "varietyinfotech": "cuelinks_then_direct",
+        "modx": "cuelinks_then_direct",
     }
 
 

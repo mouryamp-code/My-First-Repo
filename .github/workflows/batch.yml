@@ -34,6 +34,7 @@ jobs:
       search: ${{ steps.slot.outputs.search }}
       pages: ${{ steps.slot.outputs.pages }}
       lookup: ${{ steps.slot.outputs.lookup }}
+      shard: ${{ steps.slot.outputs.shard }}
     steps:
       - name: Choose the Amazon work for this time slot
         id: slot
@@ -43,11 +44,11 @@ jobs:
           INPUT_LOOKUP: ${{ github.event.inputs.lookup }}
         run: |
           case "$SCHEDULE" in
-            "5 1 * * *")  MODE=peripherals-morning; LOOKUP=false ;;
-            "5 7 * * *")  MODE=parts;               LOOKUP=true ;;
-            "5 13 * * *") MODE=peripherals-evening; LOOKUP=false ;;
-            "5 19 * * *") MODE=parts-refresh;       LOOKUP=true ;;
-            *)            MODE="${INPUT_MODE:-parts-refresh}"; LOOKUP="${INPUT_LOOKUP:-false}" ;;
+            "5 1 * * *")  MODE=peripherals-morning; LOOKUP=false; SHARD=0 ;;
+            "5 7 * * *")  MODE=parts;               LOOKUP=true;  SHARD=1 ;;
+            "5 13 * * *") MODE=peripherals-evening; LOOKUP=false; SHARD=2 ;;
+            "5 19 * * *") MODE=parts-refresh;       LOOKUP=true;  SHARD=3 ;;
+            *)            MODE="${INPUT_MODE:-parts-refresh}"; LOOKUP="${INPUT_LOOKUP:-false}"; SHARD="" ;;
           esac
           case "$MODE" in
             peripherals-morning) GROUP=peripherals; SEARCH=true;  PAGES=3 ;;
@@ -64,6 +65,7 @@ jobs:
             echo "search=$SEARCH"
             echo "pages=$PAGES"
             echo "lookup=$LOOKUP"
+            echo "shard=$SHARD"
           } >> "$GITHUB_OUTPUT"
 
   fetch:
@@ -82,6 +84,10 @@ jobs:
           - { name: sclgaming, stores: "sclgaming", browser: true }
           - { name: tpstech-vishal, stores: "tpstech,vishal", browser: true }
           - { name: ezpz-mehta, stores: "ezpz,mehta", browser: true }
+          - { name: vijaysales, stores: "vijaysales", browser: false }
+          - { name: gamesncomps-modx, stores: "gamesncomps,modx", browser: false }
+          - { name: theitdepot, stores: "theitdepot", browser: false }
+          - { name: varietyinfotech, stores: "varietyinfotech", browser: false }
           - { name: flipkart, stores: "flipkart", browser: false }
           - { name: amazon, stores: "amazon", browser: false }
     env:
@@ -99,6 +105,7 @@ jobs:
       AMAZON_SEARCH: ${{ needs.plan.outputs.search }}
       AMAZON_SEARCH_PAGES: ${{ needs.plan.outputs.pages }}
       AMAZON_REFRESH_KNOWN: "true"
+      VIJAYSALES_SHARD: ${{ needs.plan.outputs.shard }}
     steps:
       - name: Hide private names in the logs
         env:

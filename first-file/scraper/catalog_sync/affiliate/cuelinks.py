@@ -35,6 +35,7 @@ RETAILER_CAMPAIGN_QUERIES: dict[RetailerSlug, str] = {
     "vedant": "vedant",
     "mdcomputers": "mdcomputers",
     "computech": "computech",
+    "vijaysales": "vijay sales",
 }
 
 

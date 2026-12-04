@@ -12,16 +12,21 @@ from catalog_sync.retailers.elitehubs import EliteHubsScraper
 from catalog_sync.retailers.flipkart import FlipkartScraper
 from catalog_sync.retailers.flipkart_web import FlipkartWebScraper
 from catalog_sync.retailers.mdcomputers import MDComputersScraper
+from catalog_sync.retailers.modx import ModxScraper
 from catalog_sync.retailers.stores import (
     EZPZScraper,
+    GamesNCompsScraper,
     MehtaBrothersScraper,
     PCStudioScraper,
     PrimeABGBScraper,
     SCLGamingScraper,
     TPSTechScraper,
+    VarietyInfotechScraper,
     VishalPeripheralsScraper,
 )
+from catalog_sync.retailers.theitdepot import TheITDepotScraper
 from catalog_sync.retailers.vedant import VedantScraper
+from catalog_sync.retailers.vijaysales import VijaySalesScraper
 
 SCRAPER_CLASSES: dict[str, type[RetailerSource]] = {
     "vedant": VedantScraper,
@@ -38,6 +43,11 @@ SCRAPER_CLASSES: dict[str, type[RetailerSource]] = {
     "vishal": VishalPeripheralsScraper,
     "ezpz": EZPZScraper,
     "mehta": MehtaBrothersScraper,
+    "vijaysales": VijaySalesScraper,
+    "gamesncomps": GamesNCompsScraper,
+    "theitdepot": TheITDepotScraper,
+    "varietyinfotech": VarietyInfotechScraper,
+    "modx": ModxScraper,
 }
 
 
@@ -74,5 +84,10 @@ __all__ = [
     "RetailerSource",
     "ScrapedListing",
     "VedantScraper",
+    "VijaySalesScraper",
+    "GamesNCompsScraper",
+    "TheITDepotScraper",
+    "VarietyInfotechScraper",
+    "ModxScraper",
     "get_retailer_source",
 ]
