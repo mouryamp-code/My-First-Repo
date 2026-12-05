@@ -600,7 +600,9 @@ def _resolve_affiliates(
                     product_id=db_product_id,
                     category=listing.category,
                 )
-                pending_affiliate_updates.append((upserted.listing_id, resolution))
+                # A failed Cuelinks call leaves the listing as it was (unchecked), so it is retried.
+                if not (resolution.cuelinks_error and not resolution.affiliate_url):
+                    pending_affiliate_updates.append((upserted.listing_id, resolution))
                 is_affiliated = bool(resolution.affiliated and resolution.affiliate_url)
             else:
                 is_affiliated = bool(upserted.affiliated and upserted.affiliate_url)

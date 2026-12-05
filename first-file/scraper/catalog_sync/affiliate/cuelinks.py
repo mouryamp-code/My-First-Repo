@@ -27,6 +27,9 @@ AffiliateProviderType = Literal[
 ]
 
 AFFILIATE_STALE_DAYS = 30
+#: A listing still without an earning link is checked again after this many days (a store may join
+#: Cuelinks, or an earlier check may have failed while the key was wrong).
+PLAIN_RECHECK_DAYS = 1
 
 RETAILER_CAMPAIGN_QUERIES: dict[RetailerSlug, str] = {
     "amazon": "amazon",
@@ -148,6 +151,9 @@ class AffiliateResolution:
     affiliated: bool
     affiliate_provider: AffiliateProviderType | None
     checked_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    #: True when Cuelinks could not be asked (rejected key, outage): the listing must not be marked
+    #: as checked, so the next run tries again.
+    cuelinks_error: bool = False
 
 
 def build_direct_retailer_affiliate_url(
@@ -209,7 +215,7 @@ def is_affiliate_stale(
     Re-checks when:
     - `affiliate_checked_at` is None, or
     - `affiliate_checked_at` is older than `max_age_days` (default 30 days), or
-    - `affiliate_url` is empty/None AND `affiliate_checked_at` is None.
+    - `affiliate_url` is empty/None AND `affiliate_checked_at` is older than PLAIN_RECHECK_DAYS.
     """
     if affiliate_checked_at is None:
         return True
@@ -220,6 +226,8 @@ def is_affiliate_stale(
         else affiliate_checked_at.astimezone(UTC)
     )
     if ref_now - checked_utc > timedelta(days=max_age_days):
+        return True
+    if not affiliate_url and ref_now - checked_utc > timedelta(days=PLAIN_RECHECK_DAYS):
         return True
     return False
 
@@ -567,6 +575,7 @@ class CuelinksClient:
                 return direct
 
         # Try Cuelinks unless this retailer domain was already confirmed unaffiliated in this run
+        cuelinks_error = False
         if retailer not in self._unaffiliated_retailers:
             conv = self.convert_link(
                 clean_url,
@@ -586,6 +595,7 @@ class CuelinksClient:
                 and not conv.affiliated
             ):
                 self._unaffiliated_retailers.add(retailer)
+            cuelinks_error = conv.error is not None
 
         # Fallback to direct retailer affiliate link if available
         direct = build_direct_retailer_affiliate_url(retailer, clean_url, self.settings)
@@ -597,4 +607,5 @@ class CuelinksClient:
             affiliate_url=None,
             affiliated=False,
             affiliate_provider=None,
+            cuelinks_error=cuelinks_error,
         )
