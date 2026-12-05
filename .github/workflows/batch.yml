@@ -181,7 +181,7 @@ jobs:
     needs: [plan, fetch]
     if: ${{ !cancelled() && vars.SCRAPERS_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       DIRECT_URL: ${{ secrets.DIRECT_URL }}

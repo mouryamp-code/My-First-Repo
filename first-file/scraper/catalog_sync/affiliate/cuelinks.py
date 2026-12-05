@@ -277,6 +277,11 @@ class CuelinksClient:
         self.fixtures_dir = fixtures_dir
         self.cache_unaffiliated_domains = cache_unaffiliated_domains
         self._unaffiliated_retailers: set[RetailerSlug] = set()
+        # Set once Cuelinks rejects the key (401/403) or keeps failing: every later link in this run
+        # skips it, instead of asking once per link (thousands of slow calls that ran the save job
+        # past its time limit).
+        self._off_reason: str | None = None
+        self._failures_in_a_row = 0
 
         api_key = (
             self.settings.cuelinks_api_key.get_secret_value().strip()
@@ -422,6 +427,8 @@ class CuelinksClient:
             )
         except Exception as exc:
             logger.warning("[cuelinks] Startup check failed (continuing without Cuelinks): %s", exc)
+            if any(code in str(exc) for code in ("401", "403")):
+                self._turn_off(f"API key rejected at startup ({exc})")
             return CuelinksStartupReport(
                 ping_ok=False,
                 currency=None,
@@ -429,6 +436,23 @@ class CuelinksClient:
                 campaigns={},
                 error=str(exc),
             )
+
+    #: Give up on Cuelinks for the rest of the run after this many failed conversions in a row.
+    MAX_FAILURES_IN_A_ROW = 10
+
+    @property
+    def is_off(self) -> bool:
+        return self._off_reason is not None
+
+    def _turn_off(self, reason: str) -> None:
+        if self._off_reason is None:
+            self._off_reason = reason
+            logger.warning("[cuelinks] Not used for the rest of this run: %s", reason)
+
+    def _failed(self, why: str) -> None:
+        self._failures_in_a_row += 1
+        if self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW:
+            self._turn_off(f"{self._failures_in_a_row} conversions in a row failed (last: {why})")
 
     def convert_link(
         self,
@@ -450,6 +474,10 @@ class CuelinksClient:
                 else:
                     payload = {"data": {"original_url": clean_url, "affiliated": False}}
             else:
+                if self._off_reason is not None:
+                    return CuelinksConversionResult(
+                        original_url=clean_url, tracking_url=None, affiliated=False, error=self._off_reason
+                    )
                 if not self._has_api_key:
                     return CuelinksConversionResult(
                         original_url=clean_url,
@@ -468,6 +496,10 @@ class CuelinksClient:
                     body["channel_id"] = self.settings.cuelinks_channel_id
 
                 resp = self.client.request("POST", "/links/convert", json=body)
+                if resp.status_code in (401, 403):
+                    self._turn_off(f"API key rejected (HTTP {resp.status_code})")
+                elif resp.status_code >= 400:
+                    self._failed(f"HTTP {resp.status_code}")
                 if resp.status_code >= 400:
                     logger.warning(
                         "[cuelinks] POST /links/convert returned HTTP %d for %s",
@@ -481,6 +513,7 @@ class CuelinksClient:
                         error=f"HTTP {resp.status_code}",
                     )
                 payload = dict(resp.json())
+                self._failures_in_a_row = 0
 
             data = payload.get("data") or {}
             affiliated = bool(data.get("affiliated", False))
@@ -495,6 +528,8 @@ class CuelinksClient:
             )
         except Exception as exc:
             logger.warning("[cuelinks] Failed to convert link %s: %s", clean_url, exc)
+            if self.fixtures_dir is None:
+                self._failed(str(exc)[:120])
             return CuelinksConversionResult(
                 original_url=clean_url,
                 tracking_url=None,
