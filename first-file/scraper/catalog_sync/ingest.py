@@ -50,6 +50,7 @@ from catalog_sync.db import (
     insert_scrape_run,
     load_existing_products,
     load_known_amazon_asins,
+    mark_unlisted_sold_out,
     open_connection,
     record_price_snapshots,
     refresh_product_rollups,
@@ -83,6 +84,8 @@ class RetailerIngestionOutcome:
     items_found: int = 0
     items_ok: int = 0
     items_failed: int = 0
+    #: Listings that disappeared from the store's category pages, now saved as out of stock.
+    sold_out_count: int = 0
     matched_count: int = 0
     review_count: int = 0
     unmatched_count: int = 0
@@ -108,6 +111,9 @@ class FetchedStore:
     category_errors: List[str] = field(default_factory=list)
     notes_seen: List[str] = field(default_factory=list)
     incomplete: List[str] = field(default_factory=list)
+    #: Categories read to the end, at a store that takes sold-out products off its pages
+    #: (`RetailerSource.unlisted_means_sold_out`): what is not in `listings` is sold out there.
+    complete: List[str] = field(default_factory=list)
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -119,6 +125,7 @@ class FetchedStore:
             "category_errors": self.category_errors,
             "notes_seen": self.notes_seen,
             "incomplete": self.incomplete,
+            "complete": self.complete,
         }
 
     @classmethod
@@ -132,6 +139,7 @@ class FetchedStore:
             category_errors=[str(x) for x in cast(list, data.get("category_errors") or [])],
             notes_seen=[str(x) for x in cast(list, data.get("notes_seen") or [])],
             incomplete=[str(x) for x in cast(list, data.get("incomplete") or [])],
+            complete=[str(x) for x in cast(list, data.get("complete") or [])],
         )
 
 
@@ -157,6 +165,13 @@ def fetch_store(
                 # Adapters swallow per-page failures (Cloudflare, robots, HTTP errors) into notes;
                 # record them when a category comes back empty so the run says why.
                 note = source.last_category_notes.get(cat)
+                if (
+                    items
+                    and not note
+                    and getattr(source, "unlisted_means_sold_out", False)
+                    and cat in getattr(source, "complete_categories", ())
+                ):
+                    result.complete.append(cat)
                 if not items and note:
                     logger.warning("[%s] %s returned no listings: %s", retailer, cat, note)
                     result.category_errors.append(f"{cat}: {note}")
@@ -392,6 +407,7 @@ def ingest_retailer(
                 cuelinks_client=cuelinks_client,
                 cfg=cfg,
                 finalize=finalize,
+                fetched=fetched,
             )
             return outcome
         except CONNECTION_ERRORS as exc:
@@ -422,6 +438,7 @@ def _save_listings(
     cuelinks_client: CuelinksClient,
     cfg: Settings,
     finalize: bool = True,
+    fetched: Optional[FetchedStore] = None,
 ) -> None:
     """Write one store's matched listings: products, listings, affiliate links, rollups, run status."""
     run_id = outcome.run_id
@@ -502,6 +519,16 @@ def _save_listings(
             logger.error("[%s] Failed upserting listing %s: %s", retailer, bad_item.listing.url, bad_exc)
             category_errors.append(f"upsert({bad_item.listing.url}): {bad_exc}")
             outcome.items_failed += 1
+
+    # Step 3b: what a complete crawl no longer found is sold out at this store.
+    if fetched is not None and fetched.complete:
+        outcome.sold_out_count = mark_unlisted_sold_out(
+            conn,
+            retailer=retailer,
+            retailer_id=retailer_id,
+            category_ids=[category_ids[c] for c in fetched.complete if c in category_ids],
+            seen_urls=[item.url for item in fetched.listings],
+        )
 
     # Step 4: Resolve affiliate links and batch-update in chunks. Each new link is a network call, so
     # a store with many new products leaves the database idle for minutes: keep it alive.

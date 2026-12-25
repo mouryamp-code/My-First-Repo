@@ -258,8 +258,15 @@ class RetailerSource(ABC):
         """Return True if this source has a page or feed for `category`."""
         return category in self.supported_categories
 
+    #: The store takes sold-out products off its category pages. After a crawl that reached the end
+    #: of a category, that store's listings which were not there are saved as out of stock.
+    #: Leave False for stores whose pages are capped or incomplete (Modx).
+    unlisted_means_sold_out: bool = False
+
     def __init__(self, targets: TargetsConfig | None = None) -> None:
         self.targets = targets or load_targets()
+        #: Categories read from the first page to the last without a problem in this run.
+        self.complete_categories: set[CategorySlug] = set()
         self.last_skipped_counts: dict[CategorySlug, int] = {}
         self.last_category_notes: dict[CategorySlug, str] = {}
 
@@ -301,8 +308,11 @@ class RetailerSource(ABC):
         """Walk page 1, 2, 3... of a category until a page adds nothing new.
 
         Stops on a non-200, an empty page, or a page whose products were all seen already
-        (OpenCart stores repeat the last page for out-of-range page numbers).
+        (OpenCart stores repeat the last page for out-of-range page numbers). Only the last two,
+        after at least one page of products, mean the whole category was read
+        (`complete_categories`); an error or the page cap does not.
         """
+        self.complete_categories.discard(category)
         candidates: list[ScrapedListing] = []
         seen: set[str] = set()
         for page_num in range(1, (max_pages or self.MAX_CATEGORY_PAGES) + 1):
@@ -322,6 +332,8 @@ class RetailerSource(ABC):
                 break
             fresh = [item for item in parse(resp.text) if item.url not in seen]
             if not fresh:
+                if candidates:
+                    self.complete_categories.add(category)
                 break
             seen.update(item.url for item in fresh)
             candidates.extend(fresh)
@@ -340,6 +352,7 @@ class RetailerSource(ABC):
         paths = (route,) if isinstance(route, str) else route
         out: list[ScrapedListing] = []
         seen: set[str] = set()
+        all_complete = True
         for path in paths:
             for item in self.crawl_category_pages(category, lambda n, p=path: page_url(p, n), parse, fetch):
                 if item.url in seen:
@@ -348,6 +361,9 @@ class RetailerSource(ABC):
                 if mixed and not belongs_on_mixed_page(category, item.raw_title):
                     continue
                 out.append(item)
+            all_complete = all_complete and category in self.complete_categories
+        if not all_complete:
+            self.complete_categories.discard(category)
         return out
 
     @staticmethod

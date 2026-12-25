@@ -908,6 +908,64 @@ def load_known_amazon_asins(
     return out
 
 
+#: A category where fewer than this share of the recently seen in-stock listings turned up was
+#: probably misread (new page layout, a block page), so nothing in it is marked sold out. Older
+#: leftovers don't count, or a pile of long-gone products would block the clean-up for good.
+MIN_SEEN_SHARE = 0.5
+
+
+def mark_unlisted_sold_out(
+    conn: psycopg.Connection[Any],
+    *,
+    retailer: str,
+    retailer_id: int,
+    category_ids: Sequence[int],
+    seen_urls: Sequence[str],
+) -> int:
+    """Set `in_stock = false` on a store's listings that a complete crawl of their category didn't find.
+
+    Only call this for fully read categories. `last_seen_at` stays as it was (the product wasn't
+    seen), and the listing comes back in stock by itself as soon as the store lists it again.
+    """
+    if not category_ids or not seen_urls:
+        return 0
+    marked = 0
+    urls = list(seen_urls)
+    with conn.cursor() as cur:
+        for category_id in category_ids:
+            params = {"rid": retailer_id, "cid": category_id, "urls": urls}
+            cur.execute(
+                """
+                SELECT COUNT(*), COUNT(*) FILTER (WHERE url = ANY(%(urls)s))
+                FROM listing
+                WHERE retailer_id = %(rid)s AND category_id = %(cid)s AND in_stock
+                  AND last_seen_at > now() - interval '48 hours'
+                """,
+                params,
+            )
+            row = cur.fetchone()
+            known, seen = (int(row[0]), int(row[1])) if row else (0, 0)
+            if seen < known * MIN_SEEN_SHARE:
+                logger.warning(
+                    "[%s] Category %d: only %d of %d recent in-stock listings were found; not marking the rest sold out",
+                    retailer, category_id, seen, known,
+                )
+                continue
+            cur.execute(
+                """
+                UPDATE listing SET in_stock = FALSE
+                WHERE retailer_id = %(rid)s AND category_id = %(cid)s AND in_stock
+                  AND NOT (url = ANY(%(urls)s))
+                """,
+                params,
+            )
+            marked += cur.rowcount or 0
+    conn.commit()
+    if marked:
+        logger.info("[%s] %d listings are no longer on the store's pages: marked out of stock", retailer, marked)
+    return marked
+
+
 def refresh_product_rollups(conn: psycopg.Connection[Any]) -> int:
     """Refresh `product.best_price_paise` and `product.store_count` across active retailers.
 

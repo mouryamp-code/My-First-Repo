@@ -71,6 +71,7 @@ class VedantScraper(RetailerSource):
     supported_categories = tuple(VEDANT_CATEGORY_PATHS)
     name: str = "Vedant Computers"
     base_url: str = "https://www.vedantcomputers.com"
+    unlisted_means_sold_out = True
 
     def __init__(
         self,
